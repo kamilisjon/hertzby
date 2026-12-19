@@ -1,0 +1,16 @@
+[project]
+name = "hertzby"
+version = "0.0.0"
+description = "The clock tower rings at millions of hertz, and the workshops hammer at billions of hertz."
+requires-python = ">=3.11"
+dependencies = [
+  "tinygrad @ git+https://github.com/tinygrad/tinygrad.git@master",  # always latest master
+  "pillow",
+]
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["hertzby", "hertzby.models", "hertzby.data"]
