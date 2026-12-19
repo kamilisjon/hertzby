@@ -13,21 +13,12 @@
 \usepackage{hyperref}
 \hypersetup{pdftitle={How Complex Is an AMD GPU?}, colorlinks=true, urlcolor=blue, linkcolor=blue}
 
-% what a section will cover; delete it once the section is written
-\newcommand{\plan}[1]{\noindent\textit{#1}\par}
-
 \begin{document}
 \begin{center}
   {\LARGE How Complex Is an AMD GPU?\par}
 \end{center}
 
-\chapter{The question}
-\plan{GPUs have a reputation for being impossibly complex. How complex is one, really? Measured by what it takes
-  to boot the card and run work on it from scratch: read tinygrad's AM driver against the hardware, with an RX~7600
-  (gfx1102) as the running example.}
-
-\chapter{The card on the bus}
-\plan{What the host sees before any driver runs: a PCIe device with three windows (VRAM, doorbells, registers).}
+{\let\clearpage\relax\chapter{The card on the bus}} % on the title page, not after an empty one
 
 \section{The edge connector}
 The gold fingers at the bottom of the card are the only path between the GPU and the rest of the computer: power, the
@@ -241,37 +232,6 @@ schematic.
 \label{fig:edge}
 \end{figure}
 
-\chapter{Discovery}
-\plan{The table at the end of VRAM that lists every block's version and register addresses, and how it lets one
-  driver serve many chips.}
-
-\chapter{The blocks}
-\plan{What each hardware block is for: bus interface, memory controller, interrupts, security processor (PSP),
-  power controller (SMU), graphics and compute (GFX), copy engines (SDMA).}
-
-\chapter{Firmware}
-\plan{Which firmware blobs the card needs, who loads them, and what stays hidden inside them: where understanding stops.}
-
-\chapter{Boot}
-\plan{The order the driver brings the blocks up in, from reset to a card that accepts work, and the shortcut when the
-  card is already set up.}
-
-\chapter{Memory}
-\plan{VRAM, page tables and address spaces: how the GPU and the CPU see the same memory.}
-
-\chapter{Feeding the GPU}
-\plan{Rings, doorbells and command packets (PM4, SDMA): how work gets from the host to the engines.}
-
-\chapter{Running a kernel}
-\plan{From a compiled program to running wavefronts: the dispatch packet, compute units and the instruction set.}
-
-\chapter{When things go wrong}
-\plan{Interrupts, page faults, hangs, resets and recovery.}
-
-\chapter{Verdict}
-\plan{The answer, measured: lines of driver, registers touched, firmware loaded, and how much of it is code we can
-  read versus firmware we cannot.}
-
 \chapter{AMD ISA documentation}
 AMD's instruction set references, newest first within each family. The links are the ones on AMD's
 \href{https://gpuopen.com/amd-gpu-architecture-programming-documentation/}{GPU architecture documentation page}.
@@ -310,6 +270,31 @@ These two open in AMD's online document viewer, not as a PDF.
     CDNA~1--5. tinygrad pins its September~2025 bundle.
   \item \href{https://github.com/GPUOpen-Tools/isa_spec_manager}{isa\_spec\_manager}: the format of those files and a
     library to read them.
+\end{itemize}
+
+\chapter{To look into later}
+\begin{itemize}
+  \item \textbf{The question.} GPUs have a reputation for being impossibly complex. How complex is one, really, measured
+    by what it takes to boot the card and run work on it from scratch? Read tinygrad's AM driver against the hardware,
+    with an RX~7600 (gfx1102) as the running example.
+  \item \textbf{The PCIe windows.} What the host sees before any driver runs: a device with three windows (VRAM,
+    doorbells, registers).
+  \item \textbf{Discovery.} The table at the end of VRAM that lists every block's version and register addresses, and
+    how it lets one driver serve many chips.
+  \item \textbf{The blocks.} What each hardware block is for: bus interface, memory controller, interrupts, security
+    processor (PSP), power controller (SMU), graphics and compute (GFX), copy engines (SDMA).
+  \item \textbf{Firmware.} Which firmware blobs the card needs, who loads them, and what stays hidden inside them: where
+    understanding stops.
+  \item \textbf{Boot.} The order the driver brings the blocks up in, from reset to a card that accepts work, and the
+    shortcut when the card is already set up.
+  \item \textbf{Memory.} VRAM, page tables and address spaces: how the GPU and the CPU see the same memory.
+  \item \textbf{Feeding the GPU.} Rings, doorbells and command packets (PM4, SDMA): how work gets from the host to the
+    engines.
+  \item \textbf{Running a kernel.} From a compiled program to running wavefronts: the dispatch packet, compute units and
+    the instruction set.
+  \item \textbf{When things go wrong.} Interrupts, page faults, hangs, resets and recovery.
+  \item \textbf{Verdict.} The answer, measured: lines of driver, registers touched, firmware loaded, and how much of it
+    is code we can read versus firmware we cannot.
 \end{itemize}
 
 \end{document}
