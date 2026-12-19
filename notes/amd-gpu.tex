@@ -1,0 +1,315 @@
+\documentclass[11pt,a4paper]{report}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2cm]{geometry}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{longtable}
+\usepackage{array}
+\usetikzlibrary{arrows.meta, decorations.pathreplacing, fit}
+% edge connector pin functions
+\colorlet{pw}{red!75}\colorlet{gnd}{black!30}\colorlet{hc}{blue!65}\colorlet{ch}{magenta!70}
+\colorlet{clk}{teal!85}\colorlet{prs}{green!60!black}\colorlet{ctl}{orange!90}\colorlet{rsv}{white}
+\usepackage{hyperref}
+\hypersetup{pdftitle={How Complex Is an AMD GPU?}, colorlinks=true, urlcolor=blue, linkcolor=blue}
+
+% what a section will cover; delete it once the section is written
+\newcommand{\plan}[1]{\noindent\textit{#1}\par}
+
+\begin{document}
+\begin{center}
+  {\LARGE How Complex Is an AMD GPU?\par}
+\end{center}
+
+\chapter{The question}
+\plan{GPUs have a reputation for being impossibly complex. How complex is one, really? Measured by what it takes
+  to boot the card and run work on it from scratch: read tinygrad's AM driver against the hardware, with an RX~7600
+  (gfx1102) as the running example.}
+
+\chapter{The card on the bus}
+\plan{What the host sees before any driver runs: a PCIe device with three windows (VRAM, doorbells, registers).}
+
+\section{The edge connector}
+The gold fingers at the bottom of the card are the only path between the GPU and the rest of the computer: power, the
+reference clock, reset and all data pass through them. Each face has 82 positions, numbered from the bracket end.
+Side~B is the component side and side~A the solder side; position $n$ on side~A sits directly behind position $n$ on
+side~B. A notch between positions 11 and 12 keys the card so it cannot go in the wrong way round.
+
+The eleven positions before the notch carry power and the slow control signals. Everything after it is data, with a
+few sideband pins mixed in. Figure~\ref{fig:edge} shows every pin; the RX~7600 is a $\times$8 card, so it uses lanes
+0--7, which end at position 49.
+
+\paragraph{Reading the names.} Three conventions decode most of them. A trailing \# marks an active-low signal,
+asserted by pulling the wire to 0~V. The suffixes p and n are the two halves of a differential pair. \texttt{HSO} and
+\texttt{HSI} stand for high-speed out and high-speed in, and the direction is from the host's point of view: the host
+being the CPU, whose PCIe controller (the root port) drives the slot. \texttt{HSO} pairs are the host's transmit wires:
+data leaves the CPU on them and arrives at the GPU as its receive input. \texttt{HSI} pairs are the host's receive wires:
+the GPU transmits on them and the CPU listens. The same wire is therefore ``out'' at one end and ``in'' at the other, and
+the names follow the host. So \texttt{HSIn(3)} is the negative half of lane~3's GPU-to-CPU pair.
+
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{2.1cm}>{\raggedright\arraybackslash}p{2.05cm}>{\raggedright\arraybackslash}p{8.85cm}@{}}
+\textbf{Name} & \textbf{Pins} & \textbf{Driven by} & \textbf{What it does}\\[2pt]
+\hline\endhead
+\texttt{+12V} & B1--3, A2--3 & slot & Main power. A graphics card may draw up to 5.5~A (66~W) here once the system has
+  configured it as a high-power device. The RX~7600 is allowed 135~W, so the rest comes through its 8-pin connector.\\
+\texttt{+3.3V} & B8, A9--10 & slot & Logic supply, up to 3~A (9.9~W).\\
+\texttt{+3.3Vaux} & B10 & slot & Standby power. It stays on while the computer is off, so a card can watch for a
+  reason to wake it.\\
+\texttt{GND} & 34 per side & -- & The return path for every signal and supply. Between the lanes the ground pins also
+  shield one pair from the next.\\
+\texttt{PERST\#} & A11 & motherboard & Fundamental reset. The motherboard holds it low until power and the reference
+  clock are stable, then releases it, and the card begins bringing up the link. tinygrad's AM driver never touches
+  it: it resets the GPU through the power controller instead (the mode-1 reset in \texttt{AM\_SMU}).\\
+\texttt{WAKE\#} & B11 & card & Lets a card wake a sleeping computer by pulling the line low. A card shows that it can
+  do this by pulling the pin up to the standby supply.\\
+\texttt{REFCLK+}, \texttt{REFCLK$-$} & A13--14 & motherboard & The 100~MHz reference clock, as a differential pair.
+  The card's PCIe transceivers multiply it up to the lane speed.\\
+\texttt{CLKREQ\#} & B12 & card & Lets the card tell the motherboard when it needs \texttt{REFCLK}, so the clock can be
+  switched off in the deepest link power-saving states (the L1 substates).\\
+\texttt{PWRBRK\#} & B30 & system & ``Power brake'': pulling it low tells the card to cut its power draw at once. A
+  later addition to the specification.\\
+\texttt{PRSNT1\#}, \texttt{PRSNT2\#} & A1; B17, B31, B48, B81 & card (a loop) & Presence detect. On the card, A1 is
+  wired to the \texttt{PRSNT2\#} pin at the end of its width, so the slot can tell a card is there and how many lanes
+  it has; a $\times$8 card loops to B48. These fingers are slightly shorter than the rest, so when a card is plugged
+  in live they touch last, only once it is fully inserted.\\
+\texttt{HSOp(k)}, \texttt{HSOn(k)} & side B, lanes 0--15 & host (CPU) & Lane $k$, host transmit: CPU to GPU. The GPU receives on these.\\
+\texttt{HSIp(k)}, \texttt{HSIn(k)} & side A, lanes 0--15 & card (GPU) & Lane $k$, host receive: GPU to CPU. The GPU transmits on these. Both directions run at
+  once; on this machine each runs at 8~GT/s.\\
+\texttt{SMCLK}, \texttt{SMDAT} & B5--6 & shared & SMBus: a slow two-wire management bus, for example for reading
+  sensors or identification data. Optional.\\
+\texttt{TCK}, \texttt{TDI}, \texttt{TDO}, \texttt{TMS}, \texttt{TRST\#} & A5--8, B9 & test equipment & JTAG, a test
+  port for checking boards during manufacturing. Normally unconnected in a PC.\\
+\texttt{reserved} & B82, A19, A32--33, A50 & -- & Not assigned.\\
+\end{longtable}
+}
+
+\paragraph{On this machine.} The link to the RX~7600 trains at 8~GT/s on all eight lanes, about 7.9~GB/s in each
+direction, although the card supports 16~GT/s: the host CPU, a Ryzen 5000G, only supports PCIe~3.0. \texttt{lspci}
+also reports the link with \texttt{CommClk+} (both ends use the same reference clock) and ASPM L1 enabled (the link may
+enter a power-saving state when idle).
+
+\noindent Source: the pinout and pin descriptions in Wikipedia's
+\href{https://en.wikipedia.org/wiki/PCI_Express}{PCI Express} article, which cites the PCI-SIG card-connector
+specification (members only). Figure~\ref{fig:edge} follows the standard pin numbering; the card-side boxes in it are
+schematic.
+
+\begin{figure}[p]
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners=2pt, align=center, font=\small, inner sep=4pt, text width=3.3cm},
+    arrow/.style={-{Stealth}, semithick},
+  ]
+  % one row per pin number: side B name and finger | pin number | side A finger and name. Pins past 49 are faded.
+  \def\rowh{0.225}\def\gap{0.3}
+  \newcommand{\pin}[7]{%
+    \pgfmathsetmacro\y{-(#1-1)*\rowh - (#1>11)*\gap}\pgfmathsetmacro\op{#1>49 ? 0.3 : 1}%
+    \fill[#2, opacity=\op] (3.4, \y-0.09) rectangle (4.3, \y+0.09); \draw[black!45, line width=0.2pt, opacity=\op] (3.4, \y-0.09) rectangle (4.3, \y+0.09);
+    \fill[#5, opacity=\op] (4.9, \y-0.09) rectangle (5.8, \y+0.09); \draw[black!45, line width=0.2pt, opacity=\op] (4.9, \y-0.09) rectangle (5.8, \y+0.09);
+    \node[anchor=east, font=\tiny, opacity=\op, text=#4] at (3.35, \y) {#3};
+    \node[font=\tiny, opacity=\op] at (4.6, \y) {#1};
+    \node[anchor=west, font=\tiny, opacity=\op, text=#7] at (5.85, \y) {#6};
+  }
+  \node[anchor=south, font=\small, align=center] at (2.6, 0.2) {Side B\\{\scriptsize component side}};
+  \node[anchor=south, font=\small] at (4.6, 0.2) {pin};
+  \node[anchor=south, font=\small, align=center] at (6.6, 0.2) {Side A\\{\scriptsize solder side}};
+  \pin{1}{pw}{+12 V}{black}{prs}{PRSNT1\#}{black}
+  \pin{2}{pw}{+12 V}{black}{pw}{+12 V}{black}
+  \pin{3}{pw}{+12 V}{black}{pw}{+12 V}{black}
+  \pin{4}{gnd}{GND}{black!45}{gnd}{GND}{black!45}
+  \pin{5}{ctl}{SMCLK}{black}{ctl}{TCK}{black}
+  \pin{6}{ctl}{SMDAT}{black}{ctl}{TDI}{black}
+  \pin{7}{gnd}{GND}{black!45}{ctl}{TDO}{black}
+  \pin{8}{pw}{+3.3 V}{black}{ctl}{TMS}{black}
+  \pin{9}{ctl}{TRST\#}{black}{pw}{+3.3 V}{black}
+  \pin{10}{pw}{+3.3 V aux}{black}{pw}{+3.3 V}{black}
+  \pin{11}{ctl}{WAKE\#}{black}{ctl}{PERST\#}{black}
+  \pin{12}{ctl}{CLKREQ\#}{black}{gnd}{GND}{black!45}
+  \pin{13}{gnd}{GND}{black!45}{clk}{REFCLK+}{black}
+  \pin{14}{hc}{HSOp(0)}{black}{clk}{REFCLK$-$}{black}
+  \pin{15}{hc}{HSOn(0)}{black}{gnd}{GND}{black!45}
+  \pin{16}{gnd}{GND}{black!45}{ch}{HSIp(0)}{black}
+  \pin{17}{prs}{PRSNT2\#}{black}{ch}{HSIn(0)}{black}
+  \pin{18}{gnd}{GND}{black!45}{gnd}{GND}{black!45}
+  \pin{19}{hc}{HSOp(1)}{black}{rsv}{reserved}{black}
+  \pin{20}{hc}{HSOn(1)}{black}{gnd}{GND}{black!45}
+  \pin{21}{gnd}{GND}{black!45}{ch}{HSIp(1)}{black}
+  \pin{22}{gnd}{GND}{black!45}{ch}{HSIn(1)}{black}
+  \pin{23}{hc}{HSOp(2)}{black}{gnd}{GND}{black!45}
+  \pin{24}{hc}{HSOn(2)}{black}{gnd}{GND}{black!45}
+  \pin{25}{gnd}{GND}{black!45}{ch}{HSIp(2)}{black}
+  \pin{26}{gnd}{GND}{black!45}{ch}{HSIn(2)}{black}
+  \pin{27}{hc}{HSOp(3)}{black}{gnd}{GND}{black!45}
+  \pin{28}{hc}{HSOn(3)}{black}{gnd}{GND}{black!45}
+  \pin{29}{gnd}{GND}{black!45}{ch}{HSIp(3)}{black}
+  \pin{30}{ctl}{PWRBRK\#}{black}{ch}{HSIn(3)}{black}
+  \pin{31}{prs}{PRSNT2\#}{black}{gnd}{GND}{black!45}
+  \pin{32}{gnd}{GND}{black!45}{rsv}{reserved}{black}
+  \pin{33}{hc}{HSOp(4)}{black}{rsv}{reserved}{black}
+  \pin{34}{hc}{HSOn(4)}{black}{gnd}{GND}{black!45}
+  \pin{35}{gnd}{GND}{black!45}{ch}{HSIp(4)}{black}
+  \pin{36}{gnd}{GND}{black!45}{ch}{HSIn(4)}{black}
+  \pin{37}{hc}{HSOp(5)}{black}{gnd}{GND}{black!45}
+  \pin{38}{hc}{HSOn(5)}{black}{gnd}{GND}{black!45}
+  \pin{39}{gnd}{GND}{black!45}{ch}{HSIp(5)}{black}
+  \pin{40}{gnd}{GND}{black!45}{ch}{HSIn(5)}{black}
+  \pin{41}{hc}{HSOp(6)}{black}{gnd}{GND}{black!45}
+  \pin{42}{hc}{HSOn(6)}{black}{gnd}{GND}{black!45}
+  \pin{43}{gnd}{GND}{black!45}{ch}{HSIp(6)}{black}
+  \pin{44}{gnd}{GND}{black!45}{ch}{HSIn(6)}{black}
+  \pin{45}{hc}{HSOp(7)}{black}{gnd}{GND}{black!45}
+  \pin{46}{hc}{HSOn(7)}{black}{gnd}{GND}{black!45}
+  \pin{47}{gnd}{GND}{black!45}{ch}{HSIp(7)}{black}
+  \pin{48}{prs}{PRSNT2\#}{black}{ch}{HSIn(7)}{black}
+  \pin{49}{gnd}{GND}{black!45}{gnd}{GND}{black!45}
+  \pin{50}{hc}{HSOp(8)}{black}{rsv}{reserved}{black}
+  \pin{51}{hc}{HSOn(8)}{black}{gnd}{GND}{black!45}
+  \pin{52}{gnd}{GND}{black!45}{ch}{HSIp(8)}{black}
+  \pin{53}{gnd}{GND}{black!45}{ch}{HSIn(8)}{black}
+  \pin{54}{hc}{HSOp(9)}{black}{gnd}{GND}{black!45}
+  \pin{55}{hc}{HSOn(9)}{black}{gnd}{GND}{black!45}
+  \pin{56}{gnd}{GND}{black!45}{ch}{HSIp(9)}{black}
+  \pin{57}{gnd}{GND}{black!45}{ch}{HSIn(9)}{black}
+  \pin{58}{hc}{HSOp(10)}{black}{gnd}{GND}{black!45}
+  \pin{59}{hc}{HSOn(10)}{black}{gnd}{GND}{black!45}
+  \pin{60}{gnd}{GND}{black!45}{ch}{HSIp(10)}{black}
+  \pin{61}{gnd}{GND}{black!45}{ch}{HSIn(10)}{black}
+  \pin{62}{hc}{HSOp(11)}{black}{gnd}{GND}{black!45}
+  \pin{63}{hc}{HSOn(11)}{black}{gnd}{GND}{black!45}
+  \pin{64}{gnd}{GND}{black!45}{ch}{HSIp(11)}{black}
+  \pin{65}{gnd}{GND}{black!45}{ch}{HSIn(11)}{black}
+  \pin{66}{hc}{HSOp(12)}{black}{gnd}{GND}{black!45}
+  \pin{67}{hc}{HSOn(12)}{black}{gnd}{GND}{black!45}
+  \pin{68}{gnd}{GND}{black!45}{ch}{HSIp(12)}{black}
+  \pin{69}{gnd}{GND}{black!45}{ch}{HSIn(12)}{black}
+  \pin{70}{hc}{HSOp(13)}{black}{gnd}{GND}{black!45}
+  \pin{71}{hc}{HSOn(13)}{black}{gnd}{GND}{black!45}
+  \pin{72}{gnd}{GND}{black!45}{ch}{HSIp(13)}{black}
+  \pin{73}{gnd}{GND}{black!45}{ch}{HSIn(13)}{black}
+  \pin{74}{hc}{HSOp(14)}{black}{gnd}{GND}{black!45}
+  \pin{75}{hc}{HSOn(14)}{black}{gnd}{GND}{black!45}
+  \pin{76}{gnd}{GND}{black!45}{ch}{HSIp(14)}{black}
+  \pin{77}{gnd}{GND}{black!45}{ch}{HSIn(14)}{black}
+  \pin{78}{hc}{HSOp(15)}{black}{gnd}{GND}{black!45}
+  \pin{79}{hc}{HSOn(15)}{black}{gnd}{GND}{black!45}
+  \pin{80}{gnd}{GND}{black!45}{ch}{HSIp(15)}{black}
+  \pin{81}{prs}{PRSNT2\#}{black}{ch}{HSIn(15)}{black}
+  \pin{82}{rsv}{reserved}{black}{gnd}{GND}{black!45}
+  \node[anchor=east, font=\tiny] at (1.25, -10*0.225-0.15) {key notch};
+  \draw[black!60, dashed] (1.3, -10*0.225-0.15) -- (7.1, -10*0.225-0.15);
+
+  % where each card width ends
+  \foreach \p/\t in {18/{end of $\times$1}, 32/{end of $\times$4}, 49/{end of $\times$8 (RX 7600)}, 82/{end of $\times$16}} {
+    \pgfmathsetmacro\y{-(\p-1)*\rowh - (\p>11)*\gap - 0.12}
+    \draw[black!70] (1.3, \y) -- (7.1, \y);
+    \node[anchor=east, font=\tiny] at (1.25, \y) {\t};
+  }
+
+  % where the wiring goes on the card
+  \node[box] (vrm) at (10.8, 0.0) {VRM\\{\scriptsize steered by \texttt{AM\_SMU}; also fed by the 8-pin}};
+  \node[box] (sup) at (10.8, -1.55) {Support chips\\{\scriptsize VBIOS flash, controllers}};
+  \node[box] (clkb) at (10.8, -3.7) {Clock generators\\{\scriptsize PLLs (CLK blocks)}};
+  \node[box, minimum height=3.4cm] (soc) at (10.8, -8.3) {PCIe interface\\ (\texttt{AM\_SOC})\\{\scriptsize the link, reset, doorbells}};
+  \node[draw, thick, rounded corners=3pt, fit=(clkb)(soc), inner sep=5pt, label={[font=\small, align=center]above:GPU chip}] {};
+
+  \draw[decorate, decoration={brace, amplitude=3pt}] (7.45, 0.05) -- (7.45, -2*0.225-0.05);
+  \draw[arrow] (7.6, -0.225) -- node[above, font=\scriptsize] {+12 V} (vrm.west);
+  \draw[decorate, decoration={brace, amplitude=3pt}] (7.45, -7*0.225+0.05) -- (7.45, -9*0.225-0.05);
+  \draw[arrow] (7.6, -8*0.225) -- node[above, font=\scriptsize] {+3.3 V} (sup.west);
+  \draw[arrow] (7.6, -10*0.225) -| node[pos=0.75, sloped, below, font=\scriptsize] {PERST\#} (8.45, -7.1) -- (8.45, -7.1 -| soc.west);
+  \draw[decorate, decoration={brace, amplitude=3pt}] (7.45, -12*0.225-0.3+0.05) -- (7.45, -13*0.225-0.3-0.05);
+  \draw[arrow] (7.6, -12.5*0.225-0.3) -- node[sloped, below, font=\scriptsize, pos=0.65] {REFCLK} (clkb.west);
+  \draw[decorate, decoration={brace, amplitude=4pt}] (7.45, -13*0.225-0.3+0.05) -- (7.45, -47*0.225-0.3-0.05);
+  \draw[arrow] (7.65, -30*0.225-0.3) -- node[sloped, below, font=\scriptsize, pos=0.6] {lanes 0--7} ([yshift=-0.4cm]soc.west);
+  \node[font=\scriptsize, align=left, anchor=west] at (7.6, -65*0.225-0.3) {lanes 8--15:\\ not wired on a $\times$8 card};
+
+  % legend
+  \foreach \c/\t [count=\i] in {pw/Power, gnd/Ground, hc/Data to card, ch/Data from card,
+                                clk/Reference clock, prs/Presence, ctl/Sideband control, rsv/Reserved} {
+    \pgfmathsetmacro\x{mod(\i-1, 4)*3.1}\pgfmathsetmacro\yy{-19.5 - floor((\i-1)/4)*0.45}
+    \fill[\c] (\x, \yy) rectangle ++(0.25, 0.25); \draw[black!45] (\x, \yy) rectangle ++(0.25, 0.25);
+    \node[anchor=west, font=\scriptsize] at (\x+0.3, \yy+0.125) {\t};
+  }
+\end{tikzpicture}
+\caption{The PCIe edge connector, pin by pin, and where each group goes on the card.
+  \emph{Side B} is the component side, the face of the card where the GPU, memory and cooler sit; \emph{side A} is the
+  solder side, the back. Pin $n$ on side A sits directly behind pin $n$ on side B; numbering starts at the bracket end.
+  Lane names follow the host (CPU) side: side B's \texttt{HSO} pairs are the host's transmit wires, carrying data to the GPU; side A's \texttt{HSI} pairs are the host's receive wires, carrying data from the GPU
+  back. Ground pins sit between every pair of lane pins as shielding. Faded pins (50--82) carry lanes 8--15, which a
+  $\times$8 card like the RX~7600 does not use. Sideband control includes SMBus and JTAG, which cards usually leave
+  unconnected. The card-side boxes are schematic.}
+\label{fig:edge}
+\end{figure}
+
+\chapter{Discovery}
+\plan{The table at the end of VRAM that lists every block's version and register addresses, and how it lets one
+  driver serve many chips.}
+
+\chapter{The blocks}
+\plan{What each hardware block is for: bus interface, memory controller, interrupts, security processor (PSP),
+  power controller (SMU), graphics and compute (GFX), copy engines (SDMA).}
+
+\chapter{Firmware}
+\plan{Which firmware blobs the card needs, who loads them, and what stays hidden inside them: where understanding stops.}
+
+\chapter{Boot}
+\plan{The order the driver brings the blocks up in, from reset to a card that accepts work, and the shortcut when the
+  card is already set up.}
+
+\chapter{Memory}
+\plan{VRAM, page tables and address spaces: how the GPU and the CPU see the same memory.}
+
+\chapter{Feeding the GPU}
+\plan{Rings, doorbells and command packets (PM4, SDMA): how work gets from the host to the engines.}
+
+\chapter{Running a kernel}
+\plan{From a compiled program to running wavefronts: the dispatch packet, compute units and the instruction set.}
+
+\chapter{When things go wrong}
+\plan{Interrupts, page faults, hangs, resets and recovery.}
+
+\chapter{Verdict}
+\plan{The answer, measured: lines of driver, registers touched, firmware loaded, and how much of it is code we can
+  read versus firmware we cannot.}
+
+\chapter{AMD ISA documentation}
+AMD's instruction set references, newest first within each family. The links are the ones on AMD's
+\href{https://gpuopen.com/amd-gpu-architecture-programming-documentation/}{GPU architecture documentation page}.
+
+\section*{RDNA (Radeon)}
+\begin{itemize}
+  \item \href{https://gpuopen.com/download/rdna4-instruction-set-architecture.pdf}{RDNA~4}: RX~9000 series.
+  \item \href{https://gpuopen.com/download/rdna35_instruction_set_architecture.pdf}{RDNA~3.5}: APUs. tinygrad generates its
+    ``rdna3'' instruction tables from this one.
+  \item \href{https://gpuopen.com/download/rdna3-shader-instruction-set-architecture-feb-2023.pdf}{RDNA~3}: RX~7000 series,
+    including the RX~7600. The main reference for this document.
+  \item \href{https://gpuopen.com/download/rdna2-shader-instruction-set-architecture.pdf}{RDNA~2}: RX~6000 series.
+  \item \href{https://gpuopen.com/download/RDNA_Shader_ISA_25September2020.pdf}{RDNA~1}: RX~5000 series.
+\end{itemize}
+
+\section*{CDNA (Instinct)}
+\begin{itemize}
+  \item \href{https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instruction-set-architectures/amd-instinct-cdna5-instruction-set-architecture.pdf}{CDNA~5}: MI450.
+  \item \href{https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instruction-set-architectures/amd-instinct-cdna4-instruction-set-architecture.pdf}{CDNA~4}: MI350.
+  \item \href{https://www.amd.com/content/dam/amd/en/documents/instinct-tech-docs/instruction-set-architectures/amd-instinct-mi300-cdna3-instruction-set-architecture.pdf}{CDNA~3}: MI300.
+  \item \href{https://www.amd.com/system/files/TechDocs/instinct-mi200-cdna2-instruction-set-architecture.pdf}{CDNA~2}: MI200.
+  \item \href{https://www.amd.com/system/files/TechDocs/instinct-mi100-cdna1-shader-instruction-set-architecture\%C2\%A0.pdf}{CDNA~1}: MI100.
+\end{itemize}
+
+\section*{Vega and GCN}
+\begin{itemize}
+  \item \href{https://docs.amd.com/v/u/en-US/vega-7nm-shader-instruction-set-architecture}{Vega ``7nm''}.
+  \item \href{https://docs.amd.com/v/u/en-US/gcn3-instruction-set-architecture}{GCN~3}. AMD's page also links this same
+    document as ``Vega''.
+\end{itemize}
+These two open in AMD's online document viewer, not as a PDF.
+
+\section*{Machine-readable}
+\begin{itemize}
+  \item \href{https://gpuopen.com/download/machine-readable-isa/latest/}{XML specification files} (zip): RDNA~1--4 and
+    CDNA~1--5. tinygrad pins its September~2025 bundle.
+  \item \href{https://github.com/GPUOpen-Tools/isa_spec_manager}{isa\_spec\_manager}: the format of those files and a
+    library to read them.
+\end{itemize}
+
+\end{document}

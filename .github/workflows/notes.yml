@@ -1,0 +1,57 @@
+name: notes
+
+on:
+  pull_request:
+    paths: ["notes/**", ".github/workflows/notes.yml"]
+  push:
+    branches: [main]
+    paths: ["notes/**", ".github/workflows/notes.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: notes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # every run, PRs included: build the PDFs and attach them to the run, so they can be read before merging
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install TeX Live
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends latexmk lmodern texlive-latex-extra texlive-pictures texlive-fonts-recommended
+      - name: Build PDFs
+        run: |
+          make -C notes
+          mkdir -p pdf && cp notes/build/*.pdf pdf/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes-pdf
+          path: pdf/*.pdf
+          if-no-files-found: error
+
+  # on main only: replace the PDFs of the notes-latest release, a stable place to read the current version
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes-pdf
+          path: pdf
+      - name: Update the notes-latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view notes-latest > /dev/null 2>&1 || \
+            gh release create notes-latest --title "Notes PDF (latest main)" --notes "Built by CI from main." --target "$GITHUB_SHA"
+          gh release upload notes-latest pdf/*.pdf --clobber
+          gh release edit notes-latest --notes "Built by CI from main at $GITHUB_SHA."
