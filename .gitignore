@@ -1,0 +1,10 @@
+# PDFs are built by `make -C notes` and by CI, never committed
+notes/build/
+# LaTeX leftovers when pdflatex is run by hand instead of make
+*.aux
+*.log
+*.fls
+*.fdb_latexmk
+*.out
+*.toc
+*.synctex.gz
