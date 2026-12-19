@@ -16,3 +16,17 @@ The PDFs are built by CI and never committed:
 - **Before merging:** on a pull request, Checks → notes → the `notes-pdf` artifact.
 - **Locally:** `make -C notes` builds every document into `notes/build/`; `make -C notes watch DOC=amd-gpu` rebuilds one on every save.
   On Arch: `sudo pacman -S texlive-basic texlive-latex texlive-latexrecommended texlive-latexextra texlive-pictures texlive-fontsrecommended texlive-binextra`
+
+## Setup
+
+```
+git clone https://github.com/kamilisjon/hertzby.git
+cd hertzby
+python3 -m pip install -e .
+```
+
+## Examples
+
+```
+DEV=CPU:X86 python3 extra/melanoma.py
+```

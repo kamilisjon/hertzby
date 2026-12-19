@@ -8,3 +8,6 @@ notes/build/
 *.out
 *.toc
 *.synctex.gz
+# Python: bytecode caches, and the metadata `pip install -e .` writes next to the source
+__pycache__/
+*.egg-info/
