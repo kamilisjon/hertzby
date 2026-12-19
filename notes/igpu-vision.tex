@@ -1,0 +1,36 @@
+\documentclass[11pt,a4paper]{report}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2cm]{geometry}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\hypersetup{pdftitle={How to Maximize Computer Vision Inference Performance on an iGPU?}, colorlinks=true, urlcolor=blue, linkcolor=blue}
+
+\begin{document}
+\begin{center}
+  {\LARGE How to Maximize Computer Vision Inference Performance on an iGPU?\par}
+\end{center}
+
+{\let\clearpage\relax\chapter{Research directions}} % on the title page, not after an empty one
+\section*{The stack}
+\begin{itemize}
+  \item \textbf{The workload.} Which models and inputs make a decent stack, e.g.\ YOLO at 640, MobileNet on detected
+    crops, 20~FPS.
+  \item \textbf{Frames in.} Camera, MJPEG decode and resize, and which unit does each.
+  \item \textbf{Software path.} What it takes for tinygrad to run on the iGPU: driver, renderer, compiler.
+  \item \textbf{Speed.} How fast it should be in theory, and how fast it really is.
+  \item \textbf{Sharing the chip.} CPU, display and AI on one memory and one power budget.
+\end{itemize}
+
+\section*{The hardware}
+\begin{itemize}
+  \item \textbf{The chip.} What in a modern CPU does the work: CPU cores, iGPU, video/JPEG engine, shared memory.
+  \item \textbf{CPU architecture.} How a modern x86 core is built: pipeline, caches, SIMD units.
+  \item \textbf{Hand-written assembly, FFmpeg style.} FFmpeg's basic philosophy of writing assembly, from its
+    \href{https://github.com/FFmpeg/asm-lessons}{assembly language lessons}.
+  \item \textbf{Register allocation.} The concepts, and how they carry over from normal x86 to a GPU.
+  \item \textbf{Open ISA documentation.} Whether the instruction sets of the CPU and of the iGPU are openly documented.
+  \item \textbf{Is the iGPU just a small GPU?} Is it a small GPU inside the CPU, and should it be treated like one?
+\end{itemize}
+
+\end{document}
